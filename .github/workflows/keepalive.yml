@@ -1,0 +1,61 @@
+name: Keepalive
+
+# 公共仓库连续 60 天无提交时，GitHub 会自动停用 schedule 触发的定时工作流。
+# cron 无法直接表达“每 45 天”，因此每天检查一次，距上次心跳满 45 天才提交，
+# 实际提交间隔约 45～46 天，同时留出重试余量。
+
+on:
+  # UTC 每天 04:23；避开整点，与 DNSPod DDNS 的 :17 错开。
+  schedule:
+    - cron: "23 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: keepalive
+  cancel-in-progress: false
+
+jobs:
+  keepalive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 按 45 天周期写入心跳时间
+        id: heartbeat
+        run: |
+          set -euo pipefail
+          now=$(date -u +%s)
+          last=0
+          if [ -f .github/keepalive ]; then
+            last=$(date -u -d "$(cat .github/keepalive)" +%s 2>/dev/null || echo 0)
+          fi
+          elapsed_days=$(( (now - last) / 86400 ))
+
+          # 手动触发时强制刷新；定时触发时满 45 天才写入。
+          if [ "$GITHUB_EVENT_NAME" != "workflow_dispatch" ] && [ "$last" -gt 0 ] && [ "$elapsed_days" -lt 45 ]; then
+            echo "距上次心跳 ${elapsed_days} 天，未满 45 天，跳过提交"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          date -u +"%Y-%m-%dT%H:%M:%SZ" > .github/keepalive
+          if [ "$last" -eq 0 ]; then
+            echo "首次运行，已写入心跳"
+          else
+            echo "已更新心跳（距上次 ${elapsed_days} 天）"
+          fi
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      - name: 提交并推送
+        if: steps.heartbeat.outputs.changed == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .github/keepalive
+          git commit -m "chore: keepalive $(date -u +%F) [skip ci]"
+          git push

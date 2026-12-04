@@ -1,0 +1,15 @@
+{
+  "name": "dnspod-ddns",
+  "version": "1.0.0",
+  "private": true,
+  "description": "从 4ce 优选 IP 接口更新 DNSPod 解析",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node scripts/dnspod-ddns.mjs"
+  },
+  "dependencies": {
+    "tencentcloud-sdk-nodejs-dnspod": "^4.1.357"
+  }
+}
